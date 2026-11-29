@@ -1,3 +1,4 @@
+## NOTE: This manuscript is currently under review. A detailed README will be provided upon publication. 
 ## Getting Started
 
 ### 1. Installation
