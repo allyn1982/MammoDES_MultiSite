@@ -3,7 +3,7 @@
 
 ### 1. Installation
 
-Clone or extract the repository into a folder named `Cost_benefit_paper_github`. Run the commands below from that folder. The site-specific simulation inputs are in `data/`.
+Clone or extract the repository and run the commands below from that folder. The site-specific simulation inputs are in `data/`.
 
 ```bash
 python -m pip install -r requirement.txt
