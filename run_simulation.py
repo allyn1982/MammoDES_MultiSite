@@ -12,10 +12,10 @@ from numpy.random import default_rng
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from Cost_benefit_paper_github import clinic_wf_1ss, clinic_wf_no_1ss
-from Cost_benefit_paper_github.params import exam_type_prob, load_no_show_rates
-from Cost_benefit_paper_github.resources import MammoClinic, MammoClinic_1SS
-from Cost_benefit_paper_github.utils import compute_durations
+import clinic_wf_1ss, clinic_wf_no_1ss
+from params import exam_type_prob, load_no_show_rates
+from resources import MammoClinic, MammoClinic_1SS
+from utils import compute_durations
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
