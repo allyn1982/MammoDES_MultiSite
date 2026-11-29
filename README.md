@@ -1,5 +1,7 @@
 # Improving Access in Breast Imaging Through AI-Enabled Same-Day Workflow Redesign
 
+### Note: This paper is currently under review. A detailed README file will be provided upon publication. 
+
 ## Getting Started
 
 ### 1. Installation
