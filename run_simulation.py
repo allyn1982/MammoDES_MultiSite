@@ -15,7 +15,7 @@ if __package__ in (None, ""):
 from Cost_benefit_paper_github import clinic_wf_1ss, clinic_wf_no_1ss
 from Cost_benefit_paper_github.params import exam_type_prob, load_no_show_rates
 from Cost_benefit_paper_github.resources import MammoClinic, MammoClinic_1SS
-from Cost_benefit_paper_github.utils import compute_durations_baseline
+from Cost_benefit_paper_github.utils import compute_durations
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -392,7 +392,7 @@ def main(i, j, site, dx_info_dict=None, *, workflow="1ss", smart=False,
                     daily_carryovers[link.target_day] += 1
 
     if workflow == "baseline" and not patient_log.empty:
-        patient_log = compute_durations_baseline(patient_log)
+        patient_log = compute_durations(patient_log)
 
     log_dir = Path(output_dir) / f"output_temp_{workflow}" / f"log_{workflow}_{j}"
     log_dir.mkdir(parents=True, exist_ok=True)
