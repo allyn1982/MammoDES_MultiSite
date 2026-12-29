@@ -41,6 +41,26 @@ To report exam volume by type across all five sites, first generate both workflo
 python post_simulation_analysis.py --site all --task exam-volume-by-type --no-show-model historical --end-hour 100
 ```
 
+#### Sensitivity analysis with doubled service-time variability
+
+Use `--service-sd-multiplier 2` to double each service-time standard deviation while keeping the input means fixed. Run both workflows at this setting for all five sites:
+
+```bash
+for site in Site_1 Site_2 Site_3 Site_4 Site_5; do
+  python run_simulation.py --site "$site" --workflow baseline --no-show-model historical --service-sd-multiplier 2
+  python run_simulation.py --site "$site" --workflow 1ss --no-show-model historical --service-sd-multiplier 2
+done
+```
+
+Logs are saved under each site's `matched_schedule/service_sd_x2/` folder. Compare waiting times by site for the 10-hour and serve-all scenarios:
+
+```bash
+python post_simulation_analysis.py --site all --task waiting-time --no-show-model historical --service-sd-multiplier 2 --end-hour 10
+python post_simulation_analysis.py --site all --task waiting-time --no-show-model historical --service-sd-multiplier 2 --end-hour 100
+```
+
+Omit the multiplier to analyze the standard-variability runs.
+
 ### 4. Command-line options
 
 Run either script with `--help` to list its options.
@@ -58,6 +78,7 @@ python post_simulation_analysis.py --help
 | `--accept-rate RATE` | Set or select the 1SS same-day diagnostic acceptance rate. Defaults to `1.0`. |
 | `--ai-recall-sensitivity RATE` | Set or select the probability that AI flags a modeled screening recall. Defaults to `1.0`. |
 | `--ai-positive-rate RATE` and `--radiologist-agreement-rate RATE` | Supply both for the two-rate AI sensitivity analysis. Their product sets the 1SS recall rate. |
+| `--service-sd-multiplier {1,2}` | Use standard SDs (1, default) or doubled SDs (2). In post-simulation analysis, 2 is available only for `waiting-time`. |
 | `--diagnostic-refill-rate RATE` | Set or select the probability of refilling a freed diagnostic slot with the same exam type. Defaults to `0.0`. |
 | `--add-radiologist [COUNT]`, `--add-mammo [COUNT]`, `--add-us [COUNT]` | Add one resource type. Omitting the count adds one. Analysis compares the selected 1SS staffing scenario with the standard baseline. |
 | `--scenario {standard,add-radiologist,add-mammo,add-us}` | Select standard staffing or a one-resource addition. Use separately from the resource-count flags. |
@@ -79,4 +100,4 @@ python post_simulation_analysis.py --help
 | Clinic and patient time | `waiting-time`, `length-of-stay`, `operating-hours` |
 | Screening and follow-up | `ai-false-positives`, `second-visits-avoided`, `days-saved`, `screening-recalls` |
 
-Use `--site all` with `rvu-by-type`, `rvu-warmup`, `exam-volume-by-type`, `baseline-patient-volume-cv`, `simulated-visits`, `screening-recalls`, `second-visits-avoided`, or `days-saved`.
+Use `--site all` with `rvu-by-type`, `rvu-warmup`, `exam-volume-by-type`, `baseline-patient-volume-cv`, `simulated-visits`, `screening-recalls`, `second-visits-avoided`, `waiting-time`, or `days-saved`.
