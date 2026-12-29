@@ -13,7 +13,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import clinic_wf_1ss, clinic_wf_no_1ss
-from params import exam_type_prob, load_no_show_rates
+from params import exam_type_prob, load_no_show_rates, recall_diagnostic_type
 from resources import MammoClinic, MammoClinic_1SS
 from utils import compute_durations
 
@@ -164,7 +164,7 @@ def build_schedule(site, seed, days, no_show_rate, *, no_show_model="flat", reca
         appointments = default_rng([seed, day, 2])
         ai_flags = default_rng([seed, day, 5])
         visits = []
-        available = []
+        available = {exam_type: [] for exam_type in DIAGNOSTIC_TYPES}
         for slot, arrival in enumerate(arrival_times(arrivals, rates), 1):
             exam_draw, attendance, rss_draw, recall_draw = appointments.random(4)
             running_total = 0.0
@@ -186,25 +186,31 @@ def build_schedule(site, seed, days, no_show_rate, *, no_show_model="flat", reca
             )
             visits.append(visit)
             if exam_type in DIAGNOSTIC_TYPES:
-                available.append(slot)
+                available[exam_type].append(slot)
         visits_by_day.append(visits)
         open_diagnostic_slots.append(available)
 
     links = {}
     linked_slots = {}
     recall_rng = default_rng([seed, 3])
+    diagnostic_type_rng = default_rng([seed, 8])
     for day, visits in enumerate(visits_by_day[:days]):
         for slot, visit in enumerate(visits, 1):
             if visit.recalled:
                 target_day = day + max(1, int(recall_rng.normal(20, 4)))
+                exam_type = recall_diagnostic_type(diagnostic_type_rng.random())
                 for followup_day in range(target_day, len(visits_by_day)):
-                    available = open_diagnostic_slots[followup_day]
+                    available = open_diagnostic_slots[followup_day][exam_type]
                     if available:
                         followup_slot = available.pop(int(recall_rng.integers(len(available))))
                         followup = visits_by_day[followup_day][followup_slot - 1]
                         links[day, slot] = RecallLink(target_day, followup_day, followup_slot, followup)
                         linked_slots.setdefault(followup_day, set()).add(followup_slot)
                         break
+                else:
+                    raise ValueError(
+                        f"{site}: no available {exam_type} recall slot on or after day {target_day + 1}"
+                    )
 
     if recall_rate is not None:
         apply_1ss_recall_rate(visits_by_day, links, linked_slots, days, seed, recall_rate)
@@ -220,7 +226,10 @@ def apply_1ss_recall_rate(visits_by_day, links, linked_slots, days, seed, recall
         [visit for visit in visits if visit.exam_type in DIAGNOSTIC_TYPES]
         for visits in visits_by_day
     ]
-    fallback_templates = [visit for visits in diagnostic_templates for visit in visits]
+    fallback_templates = {exam_type: [] for exam_type in DIAGNOSTIC_TYPES}
+    for templates in diagnostic_templates:
+        for template in templates:
+            fallback_templates[template.exam_type].append(template)
     original_day_sizes = [len(visits) for visits in visits_by_day[:days]]
 
     for day, size in enumerate(original_day_sizes):
@@ -247,9 +256,12 @@ def apply_1ss_recall_rate(visits_by_day, links, linked_slots, days, seed, recall
                 continue
 
             target_day = day + max(1, int(rng.normal(20, 4)))
-            templates = diagnostic_templates[target_day] or fallback_templates
+            exam_type = recall_diagnostic_type(default_rng([seed, day, 8, slot]).random())
+            templates = [
+                visit for visit in diagnostic_templates[target_day] if visit.exam_type == exam_type
+            ] or fallback_templates[exam_type]
             if not templates:
-                raise ValueError("The site has no diagnostic appointment templates for added recalls")
+                raise ValueError(f"The site has no {exam_type} appointment templates for added recalls")
             template = templates[int(rng.integers(len(templates)))]
             followup = template._replace(attendance_draw=rng.random(), supplemental_recall=True)
             followup_day = visits_by_day[target_day]
@@ -296,7 +308,8 @@ def main(i, j, site, dx_info_dict=None, *, workflow="1ss", smart=False,
          accept_rate=DEFAULT_ACCEPT_RATE, agreement_rss_same_day_ai=False, no_show_rate=DEFAULT_NO_SHOW_RATE,
          output_dir=OUTPUT_DIR, daily_carryovers=None, scenario="standard", schedule=None, seed=None, no_show_model="flat",
          ai_recall_sensitivity=DEFAULT_AI_RECALL_SENSITIVITY, ai_positive_rate=None,
-         radiologist_agreement_rate=None, diagnostic_refill_rate=0.0, resource_count=1):
+         radiologist_agreement_rate=None, diagnostic_refill_rate=0.0, resource_count=1,
+         service_sd_multiplier=1):
     flag_recalled, flag_non_recalled = ai_flag_probabilities(
         ai_recall_sensitivity, ai_positive_rate, radiologist_agreement_rate,
     )
@@ -340,7 +353,8 @@ def main(i, j, site, dx_info_dict=None, *, workflow="1ss", smart=False,
     )
 
     if workflow == "1ss":
-        clinic = MammoClinic_1SS(env, rg=rg, rad_change=False, rad_change_2=False, **staffing)
+        clinic = MammoClinic_1SS(env, rg=rg, rad_change=False, rad_change_2=False,
+                                  service_sd_multiplier=service_sd_multiplier, **staffing)
         schedule_exam = partial(
             clinic_wf_1ss.get_exam_1ss,
             clinic=clinic,
@@ -354,7 +368,7 @@ def main(i, j, site, dx_info_dict=None, *, workflow="1ss", smart=False,
         )
     else:
         staffing.pop("num_radiologist_same_day")
-        clinic = MammoClinic(env, rg=rg, **staffing)
+        clinic = MammoClinic(env, rg=rg, service_sd_multiplier=service_sd_multiplier, **staffing)
         schedule_exam = partial(clinic_wf_no_1ss.get_exam, clinic=clinic, **exam_args)
 
     recall_slots = dx_info_dict.get(i, ()) if workflow == "1ss" else linked_slots.get(i, ())
@@ -463,15 +477,19 @@ def scenario_output_dir(output_dir, scenario, resource_count=1):
     return output_dir / folder
 
 
-def matched_schedule_output_dir(output_dir, scenario, resource_count=1):
-    return scenario_output_dir(output_dir, scenario, resource_count) / MATCHED_SCHEDULE_DIR
+def matched_schedule_output_dir(output_dir, scenario, resource_count=1, *, service_sd_multiplier=1):
+    schedule_dir = scenario_output_dir(output_dir, scenario, resource_count) / MATCHED_SCHEDULE_DIR
+    if service_sd_multiplier != 1:
+        schedule_dir /= f"service_sd_x{service_sd_multiplier}"
+    return schedule_dir
 
 
 def run_simulations(site="Site_1", *, workflows=("1ss", "baseline"),
                     repeat_time=500, seeds=SEEDS, no_show_rate=DEFAULT_NO_SHOW_RATE,
                     output_dir=None, scenario="standard", accept_rate=DEFAULT_ACCEPT_RATE,
                     no_show_model="flat", ai_recall_sensitivity=DEFAULT_AI_RECALL_SENSITIVITY,
-                    ai_positive_rate=None, radiologist_agreement_rate=None, diagnostic_refill_rate=0.0, resource_count=1):
+                    ai_positive_rate=None, radiologist_agreement_rate=None, diagnostic_refill_rate=0.0, resource_count=1,
+                    service_sd_multiplier=1):
     if not 0 <= diagnostic_refill_rate <= 1:
         raise ValueError("diagnostic_refill_rate must be between 0 and 1")
     ai_flag_probabilities(ai_recall_sensitivity, ai_positive_rate, radiologist_agreement_rate)
@@ -481,7 +499,9 @@ def run_simulations(site="Site_1", *, workflows=("1ss", "baseline"),
         no_show_rate = DEFAULT_NO_SHOW_RATE
     if output_dir is None:
         output_dir = site_output_dir(site, no_show_rate, no_show_model)
-    output_dir = matched_schedule_output_dir(output_dir, scenario, resource_count)
+    output_dir = matched_schedule_output_dir(
+        output_dir, scenario, resource_count, service_sd_multiplier=service_sd_multiplier,
+    )
     for workflow in workflows:
         recall_rate = (
             ai_positive_rate * radiologist_agreement_rate
@@ -505,6 +525,7 @@ def run_simulations(site="Site_1", *, workflows=("1ss", "baseline"),
                     ai_recall_sensitivity=ai_recall_sensitivity,
                     ai_positive_rate=ai_positive_rate, radiologist_agreement_rate=radiologist_agreement_rate,
                     diagnostic_refill_rate=diagnostic_refill_rate, resource_count=resource_count,
+                    service_sd_multiplier=service_sd_multiplier,
                 )
             if workflow == "1ss":
                 review_dir = workflow_dir / "cancellation_carryovers"
@@ -551,6 +572,8 @@ if __name__ == "__main__":
                         help="Share of AI-positive screens confirmed for recall.")
     parser.add_argument("--diagnostic-refill-rate", type=float, default=0.0,
                         help="Probability of refilling a canceled diagnostic slot in 1SS with the same exam type.")
+    parser.add_argument("--service-sd-multiplier", type=int, choices=(1, 2), default=1,
+                        help="Double service-time standard deviations with 2.")
     args = parser.parse_args()
     if not 0 <= args.diagnostic_refill_rate <= 1:
         parser.error("--diagnostic-refill-rate must be between 0 and 1")
@@ -580,4 +603,5 @@ if __name__ == "__main__":
         ai_positive_rate=args.ai_positive_rate,
         radiologist_agreement_rate=args.radiologist_agreement_rate,
         diagnostic_refill_rate=args.diagnostic_refill_rate,
+        service_sd_multiplier=args.service_sd_multiplier,
     )

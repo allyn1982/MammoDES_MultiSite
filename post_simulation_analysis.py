@@ -5,6 +5,7 @@ import pandas as pd
 import os
 from pathlib import Path
 from functools import lru_cache
+from itertools import product
 
 PROJECT_DIR = Path(__file__).resolve().parent
 
@@ -465,12 +466,27 @@ def report_replication_difference(baseline, one_stop, paired_days, label):
 
     margin = stats.t.ppf(0.975, n - 1) * np.std(differences, ddof=1) / np.sqrt(n)
     print(f"95% confidence interval: [{d_bar - margin:+.2f}, {d_bar + margin:+.2f}] {label}")
-    delta = np.round(differences, 9)
+    statistic, p_value = exact_paired_wilcoxon(differences)
+    print(f"Exact Wilcoxon signed-rank test ({n} paired replications): "
+          f"W={statistic:g}, p={p_value:.8g}")
+
+
+def exact_paired_wilcoxon(differences):
+    """Calculate the two-sided signed-rank test over all possible sign assignments."""
+    delta = np.round(np.asarray(differences, dtype=float), 9)
     nonzero = delta[delta != 0]
-    if len(nonzero):
-        print(f"Wilcoxon signed-rank test ({n} paired replications):", wilcoxon(nonzero))
-    else:
-        print(f"Wilcoxon signed-rank test ({n} paired replications): all differences are zero (p=1)")
+    if not len(nonzero):
+        return 0.0, 1.0
+
+    ranks = stats.rankdata(np.abs(nonzero), method="average")
+    observed = ranks[nonzero > 0].sum()
+    rank_total = ranks.sum()
+    statistic = min(observed, rank_total - observed)
+    extreme = sum(
+        min(positive_sum, rank_total - positive_sum) <= statistic
+        for positive_sum in (sum(assignment) for assignment in product(*((0, rank) for rank in ranks)))
+    )
+    return statistic, extreme / (2 ** len(ranks))
 
 
 def compare_ruv_end_hour(path_log, path_log_1ss, site="Site_1", end_hour=10, *, warm_up_days=ANALYSIS_FIRST_DAY):
@@ -489,13 +505,24 @@ def compare_ruv_end_hour(path_log, path_log_1ss, site="Site_1", end_hour=10, *, 
         return rvu
 
     results = compare_daily_metric(
-        path_log, path_log_1ss, site, end_hour, "expected RVU/day", measure,
+        path_log, path_log_1ss, site, end_hour, "expected unadjusted RVU/day", measure,
         replication_ci=True, warm_up_days=warm_up_days,
     )
 
     workdays = 260
-    print("Estimated 2025 Medicare fee schedule amount (Los Angeles locality 18)")
     daily_fee = {workflow: np.mean(values) for workflow, values in fees.items()}
+    # Use the same exam valuations for adjusted RVUs and reimbursement.
+    adjusted_daily_rvu = {
+        workflow: daily / MEDICARE_CONVERSION_FACTOR_2025
+        for workflow, daily in daily_fee.items()
+    }
+    print("2025 GPCI-adjusted total RVUs (Los Angeles locality 18)")
+    for workflow, daily in adjusted_daily_rvu.items():
+        print(f"{workflow}: {daily:,.4f} RVUs/day")
+    adjusted_change = adjusted_daily_rvu["1ss"] - adjusted_daily_rvu["baseline"]
+    print(f"Change (1SS minus baseline): {adjusted_change:+,.4f} RVUs/day")
+
+    print("Estimated 2025 Medicare fee schedule amount (Los Angeles locality 18)")
     for workflow, daily in daily_fee.items():
         print(f"{workflow}: ${daily:,.2f}/day, ${daily * workdays:,.2f}/year ({workdays} workdays)")
     change = daily_fee["1ss"] - daily_fee["baseline"]
@@ -620,9 +647,8 @@ def compare_rvu_by_type(path_log, path_log_1ss, site="Site_1", end_hour=100, *, 
     report["Holm p"] = np.nan
     if n_runs >= 2:
         for exam in report.index.drop(labels["other"]):
-            delta = differences[exam].round(9)
-            nonzero = delta[delta.ne(0)]
-            report.at[exam, "Wilcoxon p"] = wilcoxon(nonzero).pvalue if len(nonzero) else 1.0
+            _, p_value = exact_paired_wilcoxon(differences[exam])
+            report.at[exam, "Wilcoxon p"] = p_value
 
         exam_rows = [label for exam, label in labels.items() if exam != "other"]
         exam_p = report.loc[exam_rows, "Wilcoxon p"].sort_values()
@@ -762,8 +788,12 @@ def report_ai_false_positives(folder, site, end_hour, *, warm_up_days=ANALYSIS_F
         false_positives = visits.loc[
             visits["ai_positive"].eq("Yes") & visits["radiologist_agreed_with_ai"].eq("No")
         ]
-        begin = pd.to_numeric(false_positives["begin_ai_assess_ts"], errors="coerce")
-        end = pd.to_numeric(false_positives["end_ai_assess_ts"], errors="coerce")
+        if "begin_ai_rad_review_ts" in visits.columns:
+            begin_col, end_col = "begin_ai_rad_review_ts", "end_ai_rad_review_ts"
+        else:
+            begin_col, end_col = "begin_ai_assess_ts", "end_ai_assess_ts"
+        begin = pd.to_numeric(false_positives[begin_col], errors="coerce")
+        end = pd.to_numeric(false_positives[end_col], errors="coerce")
         duration = end - begin
         if not np.isfinite(duration).all() or duration.lt(0).any():
             raise ValueError(f"Invalid radiologist review timestamps for AI false positives in {file}")
@@ -878,8 +908,8 @@ expected_exam_time_dict = {'screen': 0.05+0.17+0.03+0.017+0.03+0.17,
                            'screen us': 0.05+0.17+0.03+0.017+0.03+0.25,
                            'mri': 0.05,
                            'mri-guided bx': 0.05+0.5+0.417+0.083,
-                           'mammo bx': 0.05+0.17+0.03+0.017+0.03+0.17+1.25+0.417+0.083,
-                           'us bx': 0.05+0.17+0.03+0.017+0.03+0.03+0.72+0.417+0.083,
+                           'mammo bx': 0.05+0.17+0.03+0.017+0.03+0.17+0.75+0.417+0.083,
+                           'us bx': 0.05+0.17+0.03+0.017+0.03+0.03+0.75+0.417+0.083,
                            'screen + dx mammo us': 0.05+0.17+0.03+0.017+0.03+0.25+0.17+0.417+0.083+0.417+0.083,
                            'screen + dx mammo': 0.05+0.17+0.03+0.017+0.03+0.25+0.17+0.417+0.083,
                            'screen + dx us': 0.05+0.17+0.03+0.017+0.03+0.25+0.17+0.417+0.083}
@@ -888,7 +918,18 @@ def compare_waiting_time(path_log, path_log_1ss, end_hour=100, site="Site_1", *,
     def mean_wait(visits, workflow, rng):
         expected = visits["patient_type"].map(expected_exam_time_dict)
         if workflow == "1ss":
-            expected += 0.25 * visits["patient_type"].eq("screen")
+            if "begin_ai_rad_review_ts" in visits.columns:
+                # Combined visits already include the old 15-minute estimate.
+                expected -= 0.25 * visits["patient_type"].str.startswith("screen + ", na=False)
+                for start_col, end_col in (
+                    ("begin_ai_assess_ts", "end_ai_assess_ts"),
+                    ("begin_ai_rad_review_ts", "end_ai_rad_review_ts"),
+                ):
+                    start = pd.to_numeric(visits[start_col], errors="coerce")
+                    end = pd.to_numeric(visits[end_col], errors="coerce")
+                    expected += (end - start).fillna(0)
+            else:
+                expected += 0.25 * visits["patient_type"].eq("screen")
         time_in_clinic = visits["exit_system_ts"] - pd.to_numeric(
             visits["arrival_ts"], errors="coerce"
         )
@@ -961,9 +1002,8 @@ def compare_length_of_stay(path_log, path_log_1ss, end_hour=100, site="Site_1", 
     def wilcoxon_pvalue(values):
         if len(values) < 2:
             return np.nan
-        nonzero = values.round(9)
-        nonzero = nonzero[nonzero.ne(0)]
-        return wilcoxon(nonzero).pvalue if len(nonzero) else 1.0
+        _, p_value = exact_paired_wilcoxon(values)
+        return p_value
 
     report["Paired Wilcoxon p-value"] = differences.apply(wilcoxon_pvalue).reindex(report.index)
     baseline_mean = report["Baseline mean"].replace(0, np.nan)
@@ -1106,10 +1146,14 @@ if __name__ == "__main__":
     )
     parser.add_argument("--diagnostic-refill-rate", type=float, default=0.0,
                         help="Select the saved 1SS diagnostic refill scenario.")
+    parser.add_argument("--service-sd-multiplier", type=int, choices=(1, 2), default=1,
+                        help="Select doubled service-time SD results for waiting-time analysis.")
     args = parser.parse_args()
+    if args.service_sd_multiplier != 1 and args.task != "waiting-time":
+        parser.error("--service-sd-multiplier 2 is available for --task waiting-time")
     if args.site == "all" and args.task not in {
         "second-visits-avoided", "simulated-visits", "screening-recalls", "exam-volume-by-type", "rvu-by-type",
-        "baseline-patient-volume-cv", "days-saved", "rvu-warmup",
+        "baseline-patient-volume-cv", "days-saved", "rvu-warmup", "waiting-time",
     }:
         parser.error("--site all is unavailable for this task")
     if not 0 <= args.diagnostic_refill_rate <= 1:
@@ -1133,8 +1177,12 @@ if __name__ == "__main__":
     def output_paths(site):
         site_dir = site_output_dir(site, args.no_show_rate, args.no_show_model)
         results_dirs = {
-            "baseline": matched_schedule_output_dir(site_dir, "standard"),
-            "1ss": matched_schedule_output_dir(site_dir, scenario, resource_count),
+            "baseline": matched_schedule_output_dir(
+                site_dir, "standard", service_sd_multiplier=args.service_sd_multiplier,
+            ),
+            "1ss": matched_schedule_output_dir(
+                site_dir, scenario, resource_count, service_sd_multiplier=args.service_sd_multiplier,
+            ),
         }
         if args.task in {"simulated-visits", "screening-recalls", "baseline-patient-volume-cv", "rvu-warmup"}:
             workflows = ("baseline",)
@@ -1168,6 +1216,13 @@ if __name__ == "__main__":
 
         end_day = args.warm_up_days + ANALYSIS_DAYS - 1
         print(f"Analysis window: simulation days {args.warm_up_days}-{end_day} (inclusive)")
+        if args.task == "waiting-time" and args.site == "all":
+            for site, paths in paths_by_site.items():
+                print(f"{site}:")
+                compare_waiting_time(
+                    *paths, site=site, end_hour=args.end_hour, warm_up_days=args.warm_up_days,
+                )
+            raise SystemExit(0)
         if args.task == "days-saved":
             values = {
                 site: compare_days_saved(

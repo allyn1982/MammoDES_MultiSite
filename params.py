@@ -19,14 +19,13 @@ EXAM_TYPES = {
     "MRI": "mri",
 }
 
-def screener_type_1ss(number):
-    if number <= 0.7:
-        patient_type = 'screen + dx mammo us'
-    elif 0.85 >= number > 0.7:
-        patient_type = 'screen + dx mammo'
-    else:
-        patient_type = 'screen + dx us'
-    return patient_type
+def recall_diagnostic_type(draw):
+    if draw <= 0.70:
+        return "dx mammo us"
+    if draw <= 0.85:
+        return "dx mammo"
+    return "dx us"
+
 
 @lru_cache(maxsize=None)
 def load_exam_percent(site):

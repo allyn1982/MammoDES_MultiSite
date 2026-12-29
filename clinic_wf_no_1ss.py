@@ -104,7 +104,7 @@ def get_exam(env, patient, clinic, rg, recall_dx, i, *, site,
                 release_public_wait_room_ts = env.now
 
             # request consent room (bx only)
-            if number > pct_dx_us_scheduled:
+            if pct_dx_us_scheduled < number <= pct_mammo_guided_bx_scheduled:
                 with clinic.consent_staff.request() as request:
                     yield request
                     got_consent_staff_ts = env.now

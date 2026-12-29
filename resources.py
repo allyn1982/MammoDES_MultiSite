@@ -3,10 +3,11 @@ import simpy
 class MammoClinic(object):
     def __init__(self, env, num_checkin_staff, num_public_wait_room,
                  num_change_room, num_gowned_wait_room,
-                 num_scanner, num_us_machine, num_radiologist, rg, num_consent_staff=None):
+                 num_scanner, num_us_machine, num_radiologist, rg, num_consent_staff=None, *, service_sd_multiplier=1):
         # simulation env
         self.env = env
         self.rg = rg
+        self.service_sd_multiplier = service_sd_multiplier
 
         # create list to hold timestamps dictionaries (one per pt)
         self.timestamps_list = []
@@ -24,53 +25,54 @@ class MammoClinic(object):
         self.radiologist = simpy.Resource(env, num_radiologist)
 
     def pt_checkin(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.05, 0.01)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.05, self.service_sd_multiplier * (0.01))))
 
     def use_public_wait_room(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.17, 0.034)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.17, self.service_sd_multiplier * (0.034))))
 
     def consent_patient(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.17, 0.034)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.17, self.service_sd_multiplier * (0.034))))
 
     def use_change_room(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.03, 0.006)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.03, self.service_sd_multiplier * (0.006))))
 
     def use_gowned_wait_room(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.017, 0.0034)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.017, self.service_sd_multiplier * (0.0034))))
 
     def get_screen_mammo(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.17, 0.034)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.17, self.service_sd_multiplier * (0.034))))
 
     def get_dx_mammo(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.50-0.083, 0.0834)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.50-0.083, self.service_sd_multiplier * (0.0834))))
 
     def get_dx_us(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.50-0.083, 0.0834)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.50-0.083, self.service_sd_multiplier * (0.0834))))
 
     def get_us_guided_bx(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.75, 0.15)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.75, self.service_sd_multiplier * (0.15))))
 
     def get_mammo_guided_bx(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.75, 0.15)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.75, self.service_sd_multiplier * (0.15))))
 
     def get_screen_us(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.25, 0.05)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.25, self.service_sd_multiplier * (0.05))))
 
     def get_mri_guided_bx(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.5, 0.1)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.5, self.service_sd_multiplier * (0.1))))
 
     def rad_review(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.083, 0.017)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.083, self.service_sd_multiplier * (0.017))))
 
 class MammoClinic_1SS(object):
     def __init__(self, env, num_checkin_staff, num_public_wait_room,
                  num_change_room,
                  num_gowned_wait_room,
                  num_scanner, num_us_machine, num_radiologist, num_radiologist_same_day, rad_change, rad_change_2, rg,
-                 num_consent_staff=None):
+                 num_consent_staff=None, *, service_sd_multiplier=1):
         # simulation env
         self.env = env
         self.rg = rg
+        self.service_sd_multiplier = service_sd_multiplier
 
         # create list to hold timestamps dictionaries (one per pt)
         self.timestamps_list = []
@@ -90,44 +92,47 @@ class MammoClinic_1SS(object):
             self.radiologist_same_day = simpy.Resource(env, num_radiologist_same_day)
 
     def pt_checkin(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.05, 0.01)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.05, self.service_sd_multiplier * (0.01))))
 
     def use_public_wait_room(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.17, 0.034)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.17, self.service_sd_multiplier * (0.034))))
 
     def consent_patient(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.17, 0.034)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.17, self.service_sd_multiplier * (0.034))))
 
     def use_change_room(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.03, 0.006)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.03, self.service_sd_multiplier * (0.006))))
 
     def use_gowned_wait_room(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.017, 0.0034)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.017, self.service_sd_multiplier * (0.0034))))
 
     def get_screen_mammo(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.17, 0.034)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.17, self.service_sd_multiplier * (0.034))))
 
     def get_dx_mammo(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.50-0.083, 0.0834)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.50-0.083, self.service_sd_multiplier * (0.0834))))
 
     def get_dx_us(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.50-0.083, 0.0834)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.50-0.083, self.service_sd_multiplier * (0.0834))))
 
     def get_us_guided_bx(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.75, 0.15)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.75, self.service_sd_multiplier * (0.15))))
 
     def get_mammo_guided_bx(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(1.25, 0.25)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.75, self.service_sd_multiplier * (0.15))))
 
     def get_ai_assess(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.25, 0.05)))
+        yield self.env.timeout(max(0.0, self.rg.normal(5 / 60, self.service_sd_multiplier * (1 / 60))))
+
+    def review_ai_positive(self, patient):
+        yield self.env.timeout(max(0.0, self.rg.normal(10 / 60, self.service_sd_multiplier * (2 / 60))))
 
     def get_screen_us(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.25, 0.05)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.25, self.service_sd_multiplier * (0.05))))
 
     def get_mri_guided_bx(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.5, 0.1)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.5, self.service_sd_multiplier * (0.1))))
 
     def rad_review(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.083, 0.017)))
+        yield self.env.timeout(max(0.0, self.rg.normal(0.083, self.service_sd_multiplier * (0.017))))
 

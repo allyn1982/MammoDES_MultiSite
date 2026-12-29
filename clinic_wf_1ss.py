@@ -42,6 +42,7 @@ def get_exam_1ss(env, patient, clinic, rg, ai_on_dict, rad_change, rad_change_2,
     release_dx_scanner_us_machine_after_ai_ts, release_dx_scanner_after_ai_ts, release_us_machine_after_ai_ts = pd.NA, pd.NA, pd.NA
     release_dx_scanner_before_us_after_ai_ts = pd.NA
     begin_ai_assess_ts, end_ai_assess_ts = pd.NA, pd.NA
+    begin_ai_rad_review_ts, end_ai_rad_review_ts = pd.NA, pd.NA
     release_mri_machine_ts = pd.NA
 
     got_public_wait_room_ts, release_public_wait_room_ts = pd.NA, pd.NA
@@ -123,7 +124,7 @@ def get_exam_1ss(env, patient, clinic, rg, ai_on_dict, rad_change, rad_change_2,
                 release_public_wait_room_ts = env.now
 
             # request consent room (bx only)
-            if number > pct_dx_us_scheduled:
+            if pct_dx_us_scheduled < number <= pct_mammo_guided_bx_scheduled:
                 with clinic.consent_staff.request() as request:
                     yield request
                     got_consent_staff_ts = env.now
@@ -175,22 +176,18 @@ def get_exam_1ss(env, patient, clinic, rg, ai_on_dict, rad_change, rad_change_2,
                         yield env.process(clinic.get_screen_mammo(patient))
                         release_screen_scanner_ts = env.now
 
-                    if ai and (flag_non_recalled is None or ai_positive == "Yes"):
-                        # In the two-rate model, only AI-positive screens use review time.
-                        if rad_change:
-                            request_rad_ai = clinic.radiologist_same_day.request()
-                        else:
-                            request_rad_ai = clinic.radiologist.request()
-                        yield request_rad_ai
-                        # print('1 - Same day rad doing review after screen mammo at', env.now)
+                    if ai:
                         begin_ai_assess_ts = env.now
                         yield env.process(clinic.get_ai_assess(patient))
                         end_ai_assess_ts = env.now
-                        if rad_change:
-                            clinic.radiologist_same_day.release(request_rad_ai)
-                        else:
-                            clinic.radiologist.release(request_rad_ai)
-                        # print('1 - Same day rad finished doing review after screen mammo at', env.now)
+
+                        if ai_positive == "Yes":
+                            radiologist = clinic.radiologist_same_day if rad_change else clinic.radiologist
+                            with radiologist.request() as request:
+                                yield request
+                                begin_ai_rad_review_ts = env.now
+                                yield env.process(clinic.review_ai_positive(patient))
+                                end_ai_rad_review_ts = env.now
 
                 if patient_type == 'screen + dx mammo us' and ai:
                     # determine accept same-day dx or not
@@ -528,12 +525,12 @@ def get_exam_1ss(env, patient, clinic, rg, ai_on_dict, rad_change, rad_change_2,
                         yield env.process(clinic.get_screen_us(patient))
                         release_screen_us_machine_ts = env.now
 
-                # request a change room
-                with clinic.change_room.request() as request:
-                    yield request
-                    got_checkout_change_room_ts = env.now
-                    yield env.process(clinic.use_change_room(patient))
-                    release_checkout_change_room_ts = env.now
+            # request a change room
+            with clinic.change_room.request() as request:
+                yield request
+                got_checkout_change_room_ts = env.now
+                yield env.process(clinic.use_change_room(patient))
+                release_checkout_change_room_ts = env.now
     else:
         patient_type = ''
         no_show = 'Yes'
@@ -566,6 +563,8 @@ def get_exam_1ss(env, patient, clinic, rg, ai_on_dict, rad_change, rad_change_2,
                   'release_dx_scanner_us_machine_after_ai_ts': release_dx_scanner_us_machine_after_ai_ts,
                   'begin_ai_assess_ts': begin_ai_assess_ts,
                   'end_ai_assess_ts': end_ai_assess_ts,
+                  'begin_ai_rad_review_ts': begin_ai_rad_review_ts,
+                  'end_ai_rad_review_ts': end_ai_rad_review_ts,
                   'got_dx_scanner_ts': got_dx_scanner_ts,
                   'release_dx_scanner_ts': release_dx_scanner_ts,
                   'got_us_machine_ts': got_us_machine_ts,
